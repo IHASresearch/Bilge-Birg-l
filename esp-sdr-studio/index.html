@@ -1,0 +1,689 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ESP-SDR Studio · RF Spektrum Analizörü</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="24" height="24">
+            <rect x="2" y="16" width="3" height="10" rx="1" fill="#10b981" />
+            <rect x="7.5" y="11" width="3" height="15" rx="1" fill="#22d3ee" />
+            <rect x="13" y="4" width="3" height="22" rx="1" fill="#38bdf8" />
+            <rect x="18.5" y="9" width="3" height="17" rx="1" fill="#22d3ee" />
+            <rect x="24" y="15" width="3" height="11" rx="1" fill="#10b981" />
+          </svg>
+        </div>
+        <div>
+          <h1>ESP-SDR Studio</h1>
+          <span class="subtitle">Gerçek Zamanlı RF Spektrum &amp; I/Q Analizörü</span>
+        </div>
+      </div>
+
+      <div class="telemetry-strip">
+        <div class="metric">
+          <span class="metric-label">CİHAZ</span>
+          <span class="metric-value" id="metaDevice">Bağlı değil</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">ANTEN</span>
+          <span class="metric-value green" id="metaAntenna">Harici · +4.5 dB</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">TEPE FREKANS</span>
+          <span class="metric-value accent" id="metaPeakFreq">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">TEPE GÜÇ</span>
+          <span class="metric-value amber" id="metaPeakDb">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">KARE HIZI</span>
+          <span class="metric-value" id="metaFps">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">CLIP / CRC</span>
+          <span class="metric-value" id="metaHealth">—</span>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <span class="status-pill" id="statusPill" data-state="disconnected">
+          <span class="dot"></span>
+          <span id="statusText">Bağlı Değil</span>
+        </span>
+        <button id="btnPause" class="btn btn-secondary" disabled title="Duraklat / Devam Et (Boşluk)">
+          Duraklat
+        </button>
+        <button id="btnConnect" class="btn btn-primary">ESP-SDR Bağlan</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="sidebar">
+        <!-- Harici Anten & RF Anahtarı -->
+        <section class="panel antenna-panel">
+          <div class="panel-header">
+            <h2>Harici Anten &amp; RF Switch</h2>
+            <span class="badge badge-green" id="antBadge">HARİCİ</span>
+          </div>
+          <label class="field">
+            <span>Anten Bağlantı Tipi</span>
+            <select id="antTypeSelect">
+              <option value="external-direct" selected>Harici Anten (Doğrudan SMA/IPEX)</option>
+              <option value="external-gpio">Harici Anten (GPIO RF Switch)</option>
+            </select>
+          </label>
+          <div class="two-col">
+            <label class="field">
+              <span>Anten Kazancı (dBi)</span>
+              <input id="antGainDbi" type="number" min="0" max="30" step="0.5" value="5" />
+            </label>
+            <label class="field">
+              <span>Kablo Kaybı (dB)</span>
+              <input id="cableLossDb" type="number" min="0" max="15" step="0.5" value="0.5" />
+            </label>
+          </div>
+          <label class="check-row">
+            <input id="chkAntComp" type="checkbox" checked />
+            <span>Anten Kazancı Telafisi (dBFS → Net)</span>
+          </label>
+          <div id="rfSwitchBox" class="rf-switch-box" hidden>
+            <div class="two-col">
+              <label class="field">
+                <span>Switch Enable Pin</span>
+                <select id="swEnPin" disabled>
+                  <option value="">Yok</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Enable Seviyesi</span>
+                <select id="swEnVal" disabled>
+                  <option value="0" selected>0 (LOW)</option>
+                  <option value="1">1 (HIGH)</option>
+                </select>
+              </label>
+            </div>
+            <div class="two-col">
+              <label class="field">
+                <span>Anten Seçim Pini</span>
+                <select id="swSelPin" disabled>
+                  <option value="">Seçiniz</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Harici Seviyesi</span>
+                <select id="swSelVal" disabled>
+                  <option value="1" selected>1 (HIGH)</option>
+                  <option value="0">0 (LOW)</option>
+                </select>
+              </label>
+            </div>
+            <button id="btnApplyRfSwitch" class="btn btn-secondary btn-small full-w" disabled>
+              Harici Anten Switch Uygula
+            </button>
+          </div>
+          <details class="gpio-details" id="gpioDetails">
+            <summary>Gelişmiş GPIO Pinleri (RF Switch)</summary>
+            <div id="gpioList" class="gpio-list">
+              <span class="muted-note">Cihaz bağlandığında müsait GPIO pinleri listelenir.</span>
+            </div>
+          </details>
+        </section>
+
+        <!-- Wireless Kanal Tarayıcı & Dar Bant Filtresi -->
+        <section class="panel scanner-panel">
+          <div class="panel-header">
+            <h2>Wireless Kanal Tarayıcı</h2>
+            <span class="badge" id="scanStatusBadge">HAZIR</span>
+          </div>
+          <label class="field">
+            <span>Wireless Bant</span>
+            <select id="wifiBandSelect" disabled>
+              <option value="24" selected>2.4 GHz Wi-Fi (Ch 1–13)</option>
+              <option value="5">5 GHz Wi-Fi (Ch 36–165)</option>
+              <option value="both">Tümü (2.4 GHz + 5 GHz)</option>
+            </select>
+          </label>
+          <div class="two-col">
+            <label class="field">
+              <span>Sinyal BW Filtresi</span>
+              <select id="sigBwFilterSelect">
+                <option value="0.5">≤ 0.5 MHz</option>
+                <option value="1">≤ 1 MHz</option>
+                <option value="2" selected>≤ 2 MHz (Dar Bant)</option>
+                <option value="5">≤ 5 MHz</option>
+                <option value="10">≤ 10 MHz</option>
+                <option value="20">≤ 20 MHz</option>
+                <option value="all">Tümü (Filtresiz)</option>
+                <option value="custom">Özel (MHz)…</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Özel BW (MHz)</span>
+              <input id="sigBwCustom" type="number" min="0.1" max="80" step="0.1" value="2.0" disabled />
+            </label>
+          </div>
+
+          <!-- Tek Tek Kanal Tarama -->
+          <div class="step-scan-box">
+            <span class="mini-title">Tek Tek Kanal Tarama</span>
+            <div class="step-scan-row">
+              <button id="btnPrevCh" class="btn btn-secondary btn-small" disabled title="Önceki Kanal (Sol Ok)">◀</button>
+              <select id="singleChSelect" disabled></select>
+              <button id="btnNextCh" class="btn btn-secondary btn-small" disabled title="Sonraki Kanal (Sağ Ok)">▶</button>
+            </div>
+            <button id="btnScanCurrentCh" class="btn btn-secondary btn-small full-w" disabled>
+              Seçili Kanalı Tek Sefer Tara
+            </button>
+          </div>
+
+          <!-- Otomatik Kanal Tarama -->
+          <div class="two-col">
+            <label class="field">
+              <span>Kanal Bekleme</span>
+              <select id="scanDwellSelect" disabled>
+                <option value="2">Hızlı (2 kare)</option>
+                <option value="4" selected>Normal (4 kare)</option>
+                <option value="8">Hassas (8 kare)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Otomatik Tarama</span>
+              <button id="btnAutoChScan" class="btn btn-primary btn-small" disabled>Kanalları Tara</button>
+            </label>
+          </div>
+          <!-- 1 sn Kirlilik İndeksi + Excel & I/Q Kayıt -->
+          <div class="survey-box">
+            <span class="mini-title">Kanal Kirlilik &amp; Excel / I/Q Kaydı</span>
+            <div class="two-col">
+              <label class="field">
+                <span>Dinleme Süresi</span>
+                <select id="surveyDwellSecSelect" disabled>
+                  <option value="0.5">0.5 sn / kanal</option>
+                  <option value="1" selected>1.0 sn / kanal</option>
+                  <option value="2">2.0 sn / kanal</option>
+                  <option value="3">3.0 sn / kanal</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Hızlı Karar (1 sn)</span>
+                <button id="btnQuickDecision" class="btn btn-secondary btn-small" disabled>
+                  Aktif Kanalı Ölç
+                </button>
+              </label>
+            </div>
+            <label class="check-row">
+              <input id="chkAutoExportSurvey" type="checkbox" checked />
+              <span>Bitince Excel (.xlsx) + IQ (.zip) indir</span>
+            </label>
+            <button id="btnRunPollutionSurvey" class="btn btn-primary btn-small full-w" disabled>
+              Tüm Kanalları 1 sn Dinle &amp; Kaydet
+            </button>
+          </div>
+
+          <div class="scan-progress-wrap" id="scanProgressWrap" hidden>
+            <div class="scan-progress-top">
+              <span id="scanProgressLabel">Ch 1 (2412 MHz)</span>
+              <span id="scanProgressPct">0%</span>
+            </div>
+            <div class="scan-bar"><div class="scan-bar-fill" id="scanBarFill"></div></div>
+          </div>
+        </section>
+
+        <!-- Frekans Kontrolü -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>Frekans Ayarı</h2>
+            <span class="unit">MHz</span>
+          </div>
+          <div class="freq-input-row">
+            <input id="freqInput" type="number" min="100" max="6000" step="1" value="2442" disabled />
+            <button id="btnApplyFreq" class="btn btn-small" disabled>Ayarla</button>
+          </div>
+          <div class="step-row">
+            <button class="btn-chip step-btn" data-step="-20" disabled>−20</button>
+            <button class="btn-chip step-btn" data-step="-5" disabled>−5</button>
+            <button class="btn-chip step-btn" data-step="-1" disabled>−1</button>
+            <button class="btn-chip step-btn" data-step="1" disabled>+1</button>
+            <button class="btn-chip step-btn" data-step="5" disabled>+5</button>
+            <button class="btn-chip step-btn" data-step="20" disabled>+20</button>
+          </div>
+          <div class="preset-grid">
+            <button class="btn-preset" data-freq="2412" disabled>2.412 GHz <span>Ch 1</span></button>
+            <button class="btn-preset" data-freq="2442" disabled>2.442 GHz <span>Ch 7</span></button>
+            <button class="btn-preset" data-freq="2462" disabled>2.462 GHz <span>Ch 11</span></button>
+            <button class="btn-preset" data-freq="5200" disabled>5.200 GHz <span>5G Alt</span></button>
+            <button class="btn-preset" data-freq="5500" disabled>5.500 GHz <span>5G Orta</span></button>
+            <button class="btn-preset" data-freq="5800" disabled>5.800 GHz <span>FPV/ISM</span></button>
+          </div>
+        </section>
+
+        <!-- Geniş Bant Tarama -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>Geniş Bant Tarama</h2>
+            <label class="switch">
+              <input id="chkSweep" type="checkbox" disabled />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="two-col">
+            <label class="field">
+              <span>Başlangıç (MHz)</span>
+              <input id="sweepStart" type="number" value="2400" min="100" max="6000" disabled />
+            </label>
+            <label class="field">
+              <span>Bitiş (MHz)</span>
+              <input id="sweepEnd" type="number" value="2484" min="100" max="6000" disabled />
+            </label>
+          </div>
+          <div class="preset-row-mini">
+            <button class="btn-chip sweep-preset" data-start="2400" data-end="2484" disabled>2.4G ISM</button>
+            <button class="btn-chip sweep-preset" data-start="5150" data-end="5350" disabled>5.2G</button>
+            <button class="btn-chip sweep-preset" data-start="5725" data-end="5875" disabled>5.8G FPV</button>
+          </div>
+        </section>
+
+        <!-- Kazanç & Bant Genişliği -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>RX Kazanç &amp; Filtre</h2>
+            <span class="badge" id="gainReadout">MAN 35</span>
+          </div>
+          <div class="segmented" role="group" aria-label="Kazanç Modu">
+            <button id="btnGainAgc" class="seg-btn" disabled>AGC (Oto)</button>
+            <button id="btnGainManual" class="seg-btn active" disabled>Manuel (Harici)</button>
+          </div>
+          <label class="range-field">
+            <div class="range-top">
+              <span>Manuel Kazanç İndeksi</span>
+              <strong id="gainVal">35</strong>
+            </div>
+            <input id="gainSlider" type="range" min="0" max="79" value="35" disabled />
+          </label>
+          <div class="gain-presets">
+            <button class="btn-chip gain-preset" data-gain="20" disabled>20 (Yakın)</button>
+            <button class="btn-chip gain-preset" data-gain="35" disabled>35 (Orta)</button>
+            <button class="btn-chip gain-preset" data-gain="50" disabled>50 (Uzak)</button>
+            <button class="btn-chip gain-preset" data-gain="65" disabled>65 (Maks)</button>
+          </div>
+          <div id="clipWarn" class="clip-warn" hidden>
+            <span>ADC Doyumu! Harici anten sinyali çok güçlü.</span>
+            <button id="btnReduceGain" class="btn-chip">Kazancı −6 Düşür</button>
+          </div>
+          <label class="field">
+            <span>Analog Bant Genişliği</span>
+            <select id="bwSelect" disabled>
+              <option value="0">Otomatik (En Geniş)</option>
+            </select>
+          </label>
+        </section>
+
+        <!-- Örnekleme & FFT -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>Örnekleme &amp; FFT</h2>
+          </div>
+          <label class="field">
+            <span>Yakalama Modu</span>
+            <select id="modeSelect" disabled>
+              <option value="iq">Burst I/Q (Ham Örnekler)</option>
+              <option value="spec">On-Chip Hızlı Spektrum</option>
+            </select>
+          </label>
+          <div class="two-col">
+            <label class="field">
+              <span>Örnekleme Hızı</span>
+              <select id="rateSelect" disabled>
+                <option value="80000000">80 MS/s</option>
+                <option value="40000000">40 MS/s</option>
+                <option value="20000000">20 MS/s</option>
+                <option value="10000000">10 MS/s</option>
+                <option value="8000000">8 MS/s</option>
+                <option value="4000000">4 MS/s</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>FFT Boyutu</span>
+              <select id="fftSelect" disabled>
+                <option value="512">512</option>
+                <option value="1024">1024</option>
+                <option value="2048" selected>2048</option>
+                <option value="4096">4096</option>
+              </select>
+            </label>
+          </div>
+          <div class="two-col">
+            <label class="field">
+              <span>Çözünürlük</span>
+              <select id="bitsSelect" disabled>
+                <option value="8" selected>8-bit (Hızlı)</option>
+                <option value="10">10-bit (Hassas)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Pencere (Window)</span>
+              <select id="windowSelect">
+                <option value="hann" selected>Hann</option>
+                <option value="blackman">Blackman-Harris</option>
+                <option value="hamming">Hamming</option>
+                <option value="rect">Dikdörtgen</option>
+              </select>
+            </label>
+          </div>
+          <div class="toggle-list">
+            <label class="check-row">
+              <input id="chkDcSuppress" type="checkbox" checked />
+              <span>0 Hz (DC) Tepe Bastırma</span>
+            </label>
+            <label class="check-row">
+              <input id="chkMaxHold" type="checkbox" checked />
+              <span>Tepe Tutma (Max-Hold)</span>
+            </label>
+            <label class="check-row">
+              <input id="chkPeakLabels" type="checkbox" checked />
+              <span>Çoklu Tepe Etiketleri (P1–P6)</span>
+            </label>
+            <label class="check-row">
+              <input id="chkChannelGuide" type="checkbox" checked />
+              <span>Wi-Fi / ISM Kanal Rehberi</span>
+            </label>
+          </div>
+          <label class="field">
+            <span>Maksimum Tepe Etiketi</span>
+            <select id="maxPeaksSelect">
+              <option value="1">1 Tepe (Sadece P1)</option>
+              <option value="3">3 Tepe (P1–P3)</option>
+              <option value="6" selected>6 Tepe (P1–P6)</option>
+            </select>
+          </label>
+        </section>
+
+        <!-- Görünüm & Eşik -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>Görünüm &amp; Sinyal Eşiği</h2>
+          </div>
+          <label class="range-field">
+            <div class="range-top">
+              <span>Alt Sınır (dBFS)</span>
+              <strong id="minDbVal">-100 dB</strong>
+            </div>
+            <input id="minDbSlider" type="range" min="-120" max="-40" value="-100" />
+          </label>
+          <label class="range-field">
+            <div class="range-top">
+              <span>Üst Sınır (dBFS)</span>
+              <strong id="maxDbVal">-10 dB</strong>
+            </div>
+            <input id="maxDbSlider" type="range" min="-60" max="0" value="-10" />
+          </label>
+          <label class="range-field">
+            <div class="range-top">
+              <span>Ortalama Yumuşatma</span>
+              <strong id="smoothVal">0.35</strong>
+            </div>
+            <input id="smoothSlider" type="range" min="0" max="90" value="35" />
+          </label>
+          <label class="range-field">
+            <div class="range-top">
+              <span>Tespit Eşiği (Alarm)</span>
+              <strong id="threshVal">-45 dB</strong>
+            </div>
+            <input id="threshSlider" type="range" min="-100" max="-10" value="-45" />
+          </label>
+          <label class="field">
+            <span>Şelale Renk Paleti</span>
+            <select id="colormapSelect">
+              <option value="turbo" selected>Turbo (Bilimsel)</option>
+              <option value="viridis">Viridis</option>
+              <option value="inferno">Inferno (Termal)</option>
+              <option value="radar">Emerald Radar</option>
+            </select>
+          </label>
+          <div class="btn-row">
+            <button id="btnResetMax" class="btn btn-secondary btn-small">Max-Hold Sıfırla</button>
+            <button id="btnBaudToggle" class="btn btn-secondary btn-small" disabled>1 MBaud</button>
+          </div>
+        </section>
+
+        <!-- Dışa Aktarma -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>Kayıt &amp; Dışa Aktarma</h2>
+          </div>
+          <div class="btn-row">
+            <button id="btnExportPng" class="btn btn-secondary btn-small">PNG Kaydet</button>
+            <button id="btnExportCsv" class="btn btn-secondary btn-small">Spektrum CSV</button>
+          </div>
+          <button id="btnExportIq" class="btn btn-secondary btn-small full-w" disabled>
+            Son Ham I/Q İndir (.cf32)
+          </button>
+        </section>
+      </aside>
+
+      <main class="stage">
+        <div id="alertBanner" class="alert-banner" hidden>
+          <span id="alertText"></span>
+          <button id="btnCloseAlert" class="icon-btn" aria-label="Kapat">×</button>
+        </div>
+
+        <!-- Spektrum Paneli -->
+        <section class="viz-card spectrum-card">
+          <div class="viz-header">
+            <div class="viz-title">
+              <span>Güç Spektrumu</span>
+              <span class="viz-meta" id="spectrumMeta">Başlangıç: — · Merkez: 2442 MHz · Span: 80 MHz</span>
+            </div>
+            <div class="cursor-readout" id="cursorReadout">İmleç: —</div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="spectrumCanvas"></canvas>
+          </div>
+        </section>
+
+        <!-- Şelale & Spektral Akış Diyagramı Paneli -->
+        <section class="viz-card waterfall-card">
+          <div class="viz-header">
+            <div class="viz-title">
+              <span>Şelale &amp; Spektral Akış Diyagramı</span>
+              <span class="viz-meta" id="waterfallMeta">-100 → -10 dB · Turbo</span>
+            </div>
+            <div class="wf-toolbar">
+              <div class="wf-mode-group" role="group" aria-label="Akış Görünümü">
+                <button class="wf-mode-btn active" data-wfmode="split">Bölünmüş</button>
+                <button class="wf-mode-btn" data-wfmode="waterfall">Şelale</button>
+                <button class="wf-mode-btn" data-wfmode="flow">Spektral Akış</button>
+              </div>
+              <select id="wfSpeedSelect" class="wf-select" title="Şelale Akış Hızı">
+                <option value="1">1x</option>
+                <option value="2" selected>2x</option>
+                <option value="3">3x</option>
+              </select>
+              <button id="btnClearFlow" class="btn btn-secondary btn-small">Temizle</button>
+              <div class="colorbar-wrap">
+                <span id="cbMin">-100</span>
+                <canvas id="colorbarCanvas" width="90" height="10"></canvas>
+                <span id="cbMax">-10</span>
+              </div>
+            </div>
+          </div>
+          <div class="wf-grid" id="wfGrid" data-mode="split">
+            <div class="wf-pane" id="paneWaterfall">
+              <span class="pane-tag">ŞELALE (Zaman × Frekans × Güç)</span>
+              <span class="pane-cursor" id="wfCursorReadout"></span>
+              <canvas id="waterfallCanvas"></canvas>
+            </div>
+            <div class="wf-pane" id="paneFlow">
+              <span class="pane-tag">SPEKTRAL AKIŞ (DPX Fosfor Yoğunluk Diyagramı)</span>
+              <canvas id="flowCanvas"></canvas>
+            </div>
+          </div>
+        </section>
+
+        <!-- Alt Analiz Sekmeleri -->
+        <section class="viz-card bottom-card">
+          <div class="viz-header">
+            <div class="tabs" role="tablist">
+              <button class="tab-btn active" data-tab="pollution" role="tab">
+                Kanal Kirliliği <span class="tab-badge amber-badge" id="pollutionCount">0</span>
+              </button>
+              <button class="tab-btn" data-tab="wireless" role="tab">
+                Wireless Dar Bant <span class="tab-badge green-badge" id="narrowCount">0</span>
+              </button>
+              <button class="tab-btn" data-tab="iq" role="tab">I/Q Zaman &amp; Takımyıldız</button>
+              <button class="tab-btn" data-tab="peaks" role="tab">
+                Tüm Tepe Günlüğü <span class="tab-badge" id="peakCount">0</span>
+              </button>
+              <button class="tab-btn" data-tab="info" role="tab">Cihaz &amp; Protokol</button>
+            </div>
+            <div class="tab-actions">
+              <button id="btnTabQuickDecide" class="btn btn-secondary btn-small" disabled>Aktif Kanal 1 sn</button>
+              <button id="btnTabSurveyAll" class="btn btn-primary btn-small" disabled>Tümünü 1 sn Tara</button>
+              <button id="btnOpenPollutionCharts" class="btn btn-secondary btn-small" disabled>Grafikler (.png)</button>
+              <button id="btnExportExcel" class="btn btn-secondary btn-small" disabled>Excel (.xlsx)</button>
+              <button id="btnExportIqZip" class="btn btn-secondary btn-small" disabled>Tüm I/Q (.zip)</button>
+              <button id="btnExportNarrowCsv" class="btn btn-secondary btn-small" hidden>CSV İndir</button>
+              <button id="btnClearNarrow" class="btn btn-secondary btn-small" hidden>Temizle</button>
+              <button id="btnClearPeaks" class="btn btn-secondary btn-small" hidden>Listeyi Temizle</button>
+            </div>
+          </div>
+
+          <div class="tab-pane active" id="tab-pollution">
+            <div class="pollution-top">
+              <div class="decision-card" id="decisionSummary">
+                <span class="decision-title">KARAR ÖZETİ (Kirlilik İndeksi 0–100)</span>
+                <strong id="decisionMainText">
+                  1 sn dinleme başlatın — her kanal için Kirlilik İndeksi hesaplanıp en temiz kanal önerilir.
+                </strong>
+              </div>
+              <div class="pollution-bars" id="pollutionBars"></div>
+            </div>
+            <div class="table-wrap">
+              <table class="peak-table">
+                <thead>
+                  <tr>
+                    <th>Kanal</th>
+                    <th>Frekans</th>
+                    <th>Süre / Kare</th>
+                    <th>Kirlilik İndeksi</th>
+                    <th>Karar</th>
+                    <th>Doluluk</th>
+                    <th>Ort. Güç</th>
+                    <th>Tepe Güç</th>
+                    <th>Dar Bant</th>
+                    <th>I/Q</th>
+                  </tr>
+                </thead>
+                <tbody id="pollutionTableBody">
+                  <tr class="empty-row">
+                    <td colspan="10">
+                      Henüz ölçüm yapılmadı. "Tümünü 1 sn Tara" veya "Aktif Kanal 1 sn" düğmesine basın.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="tab-pane" id="tab-wireless">
+            <div class="channel-strip" id="channelStrip"></div>
+            <div class="table-wrap">
+              <table class="peak-table">
+                <thead>
+                  <tr>
+                    <th>Saat</th>
+                    <th>Kanal</th>
+                    <th>Tepe Frekans (MHz)</th>
+                    <th>Sinyal Gücü</th>
+                    <th>Bant Genişliği</th>
+                    <th>SNR</th>
+                    <th>İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="narrowTableBody">
+                  <tr class="empty-row">
+                    <td colspan="7">Seçili bant genişliği (≤ 2 MHz) altında henüz sinyal tespit edilmedi.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="tab-pane" id="tab-iq">
+            <div class="iq-grid">
+              <div class="sub-canvas-box">
+                <span class="sub-label">I (Mavi) / Q (Yeşil) Dalga Formu</span>
+                <canvas id="timeCanvas"></canvas>
+              </div>
+              <div class="sub-canvas-box constellation-box">
+                <span class="sub-label">I/Q Takımyıldız (Constellation)</span>
+                <canvas id="constellationCanvas"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="tab-pane" id="tab-peaks">
+            <div class="table-wrap">
+              <table class="peak-table">
+                <thead>
+                  <tr>
+                    <th>Saat</th>
+                    <th>Frekans (MHz)</th>
+                    <th>Güç (dBFS)</th>
+                    <th>Eşik Farkı</th>
+                    <th>Bant</th>
+                  </tr>
+                </thead>
+                <tbody id="peakTableBody">
+                  <tr class="empty-row">
+                    <td colspan="5">Henüz eşik üstü sinyal kaydedilmedi.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="tab-pane" id="tab-info">
+            <div class="info-grid" id="deviceInfoGrid">
+              <div class="info-item"><span>Durum</span><strong>Bağlantı bekleniyor</strong></div>
+              <div class="info-item"><span>Sürücü</span><strong>WebSerial (CH343 RTS→DTR uyumlu)</strong></div>
+              <div class="info-item"><span>Kısayollar</span><strong>Boşluk: Duraklat · Spektruma tıkla: Frekans seç</strong></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Kirlilik Grafikleri Önizleme & İndirme Modalı -->
+    <div id="chartModal" class="chart-modal" hidden>
+      <div class="chart-modal-card">
+        <div class="chart-modal-header">
+          <strong>Kanal Kirlilik Grafikleri (1600 × 1040 Rapor Çıktısı)</strong>
+          <div class="chart-modal-actions">
+            <div class="wf-mode-group" role="group" aria-label="Grafik Teması">
+              <button class="chart-theme-btn active" data-theme="dark">Koyu Tema</button>
+              <button class="chart-theme-btn" data-theme="light">Açık Rapor Teması</button>
+            </div>
+            <button id="btnDownloadChartPng" class="btn btn-primary btn-small">PNG İndir</button>
+            <button id="btnCloseChartModal" class="icon-btn" aria-label="Kapat">×</button>
+          </div>
+        </div>
+        <div class="chart-modal-body">
+          <canvas id="pollutionReportCanvas"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <script src="export-utils.js"></script>
+    <script src="pollution-charts.js"></script>
+    <script src="sdr-engine.js"></script>
+    <script src="renderer.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
